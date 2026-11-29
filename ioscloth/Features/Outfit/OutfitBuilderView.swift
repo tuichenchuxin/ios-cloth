@@ -8,8 +8,9 @@ import SwiftData
 ///
 /// 交互要点：
 /// - 一行一个部位，点一下弹出该部位的候选（只列**在穿**的衣服）
-/// - 已选的部位显示缩略图和名称，再点一下可以换/清除
-/// - 选了连衣裙会自动隐藏上装/下装（连衣裙自带上下身）
+/// - **一个部位可以放多件**，按点的顺序叠穿（打底 → 中间层 → 外套）
+/// - 已选的部位显示叠放的缩略图和名称，再点可以加/减
+/// - 选了连衣裙会自动隐藏并清空上装/下装（连衣裙自带上下身）
 /// - 底部实时提示「还差什么」，凑齐才能保存
 struct OutfitBuilderView: View {
     /// 参考温度：用来把候选按当前天气排序，方便先看到合适的
@@ -22,7 +23,7 @@ struct OutfitBuilderView: View {
     @Query(filter: #Predicate<Clothing> { $0.statusRaw == "wearing" })
     private var wearingItems: [Clothing]
 
-    @State private var selection: [OutfitSlot: Clothing] = [:]
+    @State private var selection: OutfitRules.Selection = [:]
     @State private var pickingSlot: OutfitSlot?
     @State private var name = ""
 
@@ -48,13 +49,20 @@ struct OutfitBuilderView: View {
             SlotPickerSheet(
                 slot: slot,
                 temperature: temperature,
-                season: season,
                 items: candidates(for: slot),
-                selected: selection[slot]
-            ) { picked in
-                apply(picked, to: slot)
-                pickingSlot = nil
-            }
+                selected: OutfitRules.items(in: slot, of: selection),
+                onToggle: { item in
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        selection = OutfitRules.toggling(item, in: slot, of: selection)
+                    }
+                },
+                onClear: {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        selection = OutfitRules.clearing(slot, in: selection)
+                    }
+                },
+                onDone: { pickingSlot = nil }
+            )
         }
     }
 
@@ -88,7 +96,9 @@ struct OutfitBuilderView: View {
     // MARK: - 部位
 
     private var slotsCard: some View {
-        VStack(spacing: 0) {
+        let visibleSlots = OutfitRules.visibleSlots(for: selection)
+
+        return VStack(spacing: 0) {
             if let hint = OutfitRules.missingHint(selection) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.circle.fill")
@@ -107,10 +117,10 @@ struct OutfitBuilderView: View {
                 .padding(.bottom, 10)
             }
 
-            ForEach(Array(OutfitRules.visibleSlots(for: selection).enumerated()), id: \.element) { index, slot in
+            ForEach(Array(visibleSlots.enumerated()), id: \.element) { index, slot in
                 slotRow(slot)
 
-                if index < OutfitRules.visibleSlots(for: selection).count - 1 {
+                if index < visibleSlots.count - 1 {
                     Divider()
                         .background(Theme.line)
                         .padding(.leading, 66)
@@ -121,20 +131,33 @@ struct OutfitBuilderView: View {
     }
 
     private func slotRow(_ slot: OutfitSlot) -> some View {
-        Button {
+        let picked = OutfitRules.items(in: slot, of: selection)
+
+        return Button {
             pickingSlot = slot
         } label: {
             HStack(spacing: 12) {
-                thumbnail(for: selection[slot])
+                stackedThumbnails(picked)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(slot.displayName)
-                        .font(Theme.font(10, weight: .medium))
-                        .foregroundStyle(Theme.inkFaint)
+                    HStack(spacing: 6) {
+                        Text(slot.displayName)
+                            .font(Theme.font(10, weight: .medium))
+                            .foregroundStyle(Theme.inkFaint)
 
-                    Text(selection[slot]?.displayName ?? "点一下挑一件")
-                        .font(Theme.font(15, weight: selection[slot] == nil ? .regular : .semibold))
-                        .foregroundStyle(selection[slot] == nil ? Theme.inkFaint : Theme.ink)
+                        if picked.count > 1 {
+                            Text("\(picked.count) 件")
+                                .font(Theme.font(9, weight: .bold))
+                                .foregroundStyle(Theme.primary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Theme.primaryLight))
+                        }
+                    }
+
+                    Text(picked.isEmpty ? "点一下挑，可叠穿" : picked.map(\.displayName).joined(separator: "、"))
+                        .font(Theme.font(15, weight: picked.isEmpty ? .regular : .semibold))
+                        .foregroundStyle(picked.isEmpty ? Theme.inkFaint : Theme.ink)
                         .lineLimit(1)
                 }
 
@@ -153,17 +176,10 @@ struct OutfitBuilderView: View {
         .accessibilityIdentifier("slot-\(slot.rawValue)")
     }
 
-    private func thumbnail(for item: Clothing?) -> some View {
-        Group {
-            if let item {
-                PhotoThumbnailView(thumbName: item.thumbFile, mainName: item.imageFile)
-                    .frame(width: 52, height: 52)
-                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .strokeBorder(Theme.line, lineWidth: 1)
-                    )
-            } else {
+    /// 同部位多件时叠放展示，最多露 3 张
+    private func stackedThumbnails(_ items: [Clothing]) -> some View {
+        ZStack(alignment: .leading) {
+            if items.isEmpty {
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
                     .fill(Theme.bg)
                     .frame(width: 52, height: 52)
@@ -176,8 +192,21 @@ struct OutfitBuilderView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.inkFaint)
                     }
+            } else {
+                ForEach(Array(items.prefix(3).enumerated()), id: \.offset) { index, item in
+                    PhotoThumbnailView(thumbName: item.thumbFile, mainName: item.imageFile)
+                        .frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .strokeBorder(Theme.ink.opacity(0.12), lineWidth: 1)
+                        )
+                        .offset(x: CGFloat(index) * 9)
+                        .zIndex(Double(index))
+                }
             }
         }
+        .frame(width: 52 + 18, height: 52, alignment: .leading)
     }
 
     // MARK: - 名字
@@ -202,15 +231,17 @@ struct OutfitBuilderView: View {
     // MARK: - 保存栏
 
     private var saveBar: some View {
-        VStack(spacing: 0) {
+        let complete = OutfitRules.isComplete(selection)
+
+        return VStack(spacing: 0) {
             Button {
                 save()
             } label: {
                 Label("保存这套", systemImage: "checkmark")
             }
             .buttonStyle(LuckyPrimaryButtonStyle())
-            .disabled(!OutfitRules.isComplete(selection))
-            .opacity(OutfitRules.isComplete(selection) ? 1 : 0.45)
+            .disabled(!complete)
+            .opacity(complete ? 1 : 0.45)
             .accessibilityIdentifier("保存")
             .accessibilityLabel("保存")
             .padding(.horizontal, 18)
@@ -241,17 +272,6 @@ struct OutfitBuilderView: View {
             }
     }
 
-    private func apply(_ picked: Clothing?, to slot: OutfitSlot) {
-        if let picked {
-            for other in OutfitRules.slotsToClear(whenPicking: slot) {
-                selection[other] = nil
-            }
-            selection[slot] = picked
-        } else {
-            selection[slot] = nil
-        }
-    }
-
     // MARK: - 保存
 
     private func save() {
@@ -261,16 +281,18 @@ struct OutfitBuilderView: View {
             name: name.trimmingCharacters(in: .whitespaces),
             seasons: [season]
         )
-        let items = selection.values.map { $0 }
-        let range = OutfitRules.temperatureRange(of: items)
+        let range = OutfitRules.temperatureRange(of: OutfitRules.allItems(selection))
         outfit.tempMin = range.min
         outfit.tempMax = range.max
         context.insert(outfit)
 
-        for (slot, item) in selection {
-            let outfitItem = OutfitItem(slot: slot, clothing: item)
-            outfitItem.outfit = outfit
-            context.insert(outfitItem)
+        // 同一部位可能有多件：layerIndex 记住从里到外的顺序
+        for slot in OutfitRules.visibleSlots(for: selection) {
+            for (layer, item) in OutfitRules.items(in: slot, of: selection).enumerated() {
+                let outfitItem = OutfitItem(slot: slot, clothing: item, layer: layer)
+                outfitItem.outfit = outfit
+                context.insert(outfitItem)
+            }
         }
 
         try? context.save()
@@ -280,15 +302,18 @@ struct OutfitBuilderView: View {
 
 // MARK: - 部位候选选择
 
-/// 某个部位的候选衣物网格。点一件就返回。
+/// 某个部位的候选衣物网格。
+///
+/// 这里是**多选**：点一件加入（再点取消），点「完成」收起。
+/// 一个部位放多件 = 叠穿，比如上装里同时选打底衫和毛衣。
 private struct SlotPickerSheet: View {
     let slot: OutfitSlot
     let temperature: Double?
-    let season: Season
     let items: [Clothing]
-    /// 当前已选的（用来高亮）
-    let selected: Clothing?
-    let onPick: (Clothing?) -> Void
+    let selected: [Clothing]
+    let onToggle: (Clothing) -> Void
+    let onClear: () -> Void
+    let onDone: () -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -309,7 +334,7 @@ private struct SlotPickerSheet: View {
                         LazyVGrid(columns: columns, spacing: 10) {
                             ForEach(items) { item in
                                 Button {
-                                    onPick(item)
+                                    onToggle(item)
                                 } label: {
                                     candidateCard(item)
                                 }
@@ -322,24 +347,28 @@ private struct SlotPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("选\(slot.displayName)")
+            .navigationTitle(selected.isEmpty ? "选\(slot.displayName)" : "选\(slot.displayName) · 已选 \(selected.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                        .tint(Theme.primary)
+                    Button("清空") { onClear() }
+                        .tint(Theme.inkSoft)
+                        .disabled(selected.isEmpty)
                 }
-                if selected != nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("清空", role: .destructive) { onPick(nil) }
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { onDone() }
+                        .font(Theme.font(15, weight: .bold))
+                        .tint(Theme.primary)
+                        .accessibilityIdentifier("picker-done")
                 }
             }
         }
+        .presentationBackground(Theme.bg)
     }
 
     private func candidateCard(_ item: Clothing) -> some View {
-        let isSelected = selected?.id == item.id
+        let position = selected.firstIndex(where: { $0.id == item.id })
+
         return VStack(alignment: .leading, spacing: 5) {
             PhotoThumbnailView(thumbName: item.thumbFile, mainName: item.imageFile)
                 .frame(height: 108)
@@ -347,7 +376,18 @@ private struct SlotPickerSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(isSelected ? Theme.primary : Theme.line, lineWidth: isSelected ? 2.5 : 1)
+                        .strokeBorder(position == nil ? Theme.line : Theme.primary, lineWidth: position == nil ? 1 : 2.5)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if let position {
+                        // 显示叠穿顺序：第 1 件是最里层
+                        Text("\(position + 1)")
+                            .font(Theme.font(11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(Theme.primary))
+                            .padding(6)
+                    }
                 }
 
             Text(item.displayName)

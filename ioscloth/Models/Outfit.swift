@@ -57,8 +57,14 @@ extension Outfit {
     }
 
     /// 按槽位顺序排好的成员，用于展示
+    /// 按部位顺序排好；同一部位内按叠穿顺序（从里到外）
     var orderedItems: [OutfitItem] {
-        items.sorted { $0.slot.sortOrder < $1.slot.sortOrder }
+        items.sorted { lhs, rhs in
+            if lhs.slot.sortOrder != rhs.slot.sortOrder {
+                return lhs.slot.sortOrder < rhs.slot.sortOrder
+            }
+            return lhs.layerIndex < rhs.layerIndex
+        }
     }
 
     var temperatureLabel: String {
@@ -78,6 +84,10 @@ final class OutfitItem {
     var id: UUID = UUID()
     var slotRaw: String = OutfitSlot.top.rawValue
 
+    /// 同一部位内的层数（0 = 最里层）。一个部位可以有多件，比如打底衫 + 毛衣 + 大衣。
+    /// 带默认值，老数据升级时自动填 0，不需要迁移脚本。
+    var layerIndex: Int = 0
+
     /// 衣物删除时置空（不连带删掉搭配）—— 搭配记录的是「当时的选择」，值得保留。
     /// 注意：光靠这个 deleteRule **不够**，删衣物时必须显式置空，
     /// 见 `ClothingService.delete`。
@@ -85,10 +95,11 @@ final class OutfitItem {
     var clothing: Clothing?
     var outfit: Outfit?
 
-    init(id: UUID = UUID(), slot: OutfitSlot, clothing: Clothing?) {
+    init(id: UUID = UUID(), slot: OutfitSlot, clothing: Clothing?, layer: Int = 0) {
         self.id = id
         self.slotRaw = slot.rawValue
         self.clothing = clothing
+        self.layerIndex = layer
     }
 }
 

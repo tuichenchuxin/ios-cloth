@@ -313,6 +313,7 @@ final class OutfitBuilderUITests: XCTestCase {
         let shirt = app.buttons["candidate-白色衬衫"].firstMatch
         XCTAssertTrue(shirt.waitForExistence(timeout: 10), "候选里应该有白色衬衫")
         shirt.tap()
+        app.buttons["picker-done"].firstMatch.tap()
 
         // 下装
         let bottomSlot = app.buttons["slot-bottom"].firstMatch
@@ -321,6 +322,7 @@ final class OutfitBuilderUITests: XCTestCase {
         let pants = app.buttons["candidate-灰色阔腿裤"].firstMatch
         XCTAssertTrue(pants.waitForExistence(timeout: 10))
         pants.tap()
+        app.buttons["picker-done"].firstMatch.tap()
 
         // 保存
         let saveButton = app.buttons["保存"].firstMatch
@@ -335,6 +337,42 @@ final class OutfitBuilderUITests: XCTestCase {
         XCTAssertTrue(saved.waitForExistence(timeout: 15), "保存的搭配应该出现在「我的搭配」里")
     }
 
+    /// 同一个部位可以放多件（叠穿）：两件上衣 + 一条下装
+    func testLayerTwoTopsInOneSlot() throws {
+        let app = launchWithSampleWardrobe()
+
+        app.buttons["搭配"].firstMatch.tap()
+        app.buttons["自己搭一套"].firstMatch.tap()
+
+        // 上装选两件
+        app.buttons["slot-top"].firstMatch.tap()
+        let shirt = app.buttons["candidate-白色衬衫"].firstMatch
+        XCTAssertTrue(shirt.waitForExistence(timeout: 10))
+        shirt.tap()
+        let sweater = app.buttons["candidate-米色高领毛衣"].firstMatch
+        XCTAssertTrue(sweater.waitForExistence(timeout: 10))
+        sweater.tap()
+        app.buttons["picker-done"].firstMatch.tap()
+
+        // 两件都在，且显示「2 件」
+        XCTAssertTrue(app.staticTexts["2 件"].firstMatch.waitForExistence(timeout: 5), "应该显示该部位有 2 件")
+
+        // 再配一条下装就能存
+        app.buttons["slot-bottom"].firstMatch.tap()
+        app.buttons["candidate-灰色阔腿裤"].firstMatch.tap()
+        app.buttons["picker-done"].firstMatch.tap()
+
+        let save = app.buttons["保存"].firstMatch
+        XCTAssertTrue(save.isEnabled, "上装两件 + 下装一件应该可以保存")
+        save.tap()
+
+        app.buttons["tab-saved"].firstMatch.tap()
+        let saved = app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS '白色衬衫'")
+        ).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 15), "叠穿保存后应出现在我的搭配")
+    }
+
     /// 只选上装时不能保存，并且要有明确的「还差什么」提示
     func testIncompleteOutfitCannotBeSaved() throws {
         let app = launchWithSampleWardrobe()
@@ -344,6 +382,7 @@ final class OutfitBuilderUITests: XCTestCase {
 
         app.buttons["slot-top"].firstMatch.tap()
         app.buttons["candidate-白色衬衫"].firstMatch.tap()
+        app.buttons["picker-done"].firstMatch.tap()
 
         XCTAssertFalse(app.buttons["保存"].firstMatch.isEnabled, "缺下装时不该能保存")
         XCTAssertTrue(
