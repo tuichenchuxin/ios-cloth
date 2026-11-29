@@ -76,6 +76,10 @@ struct ClothingForm: View {
             statusSection
         }
         .scrollDismissesKeyboard(.interactively)
+        // 表单也套上「好运」底色：去掉系统分组背景，露出米白纸
+        .scrollContentBackground(.hidden)
+        .background(Theme.bg)
+        .tint(Theme.primary)
         .alert("出错了", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }

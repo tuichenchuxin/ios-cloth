@@ -67,48 +67,53 @@ struct ClothingEditView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(clothing == nil ? "返回" : "取消", action: onCancel)
+                        .tint(Theme.primary)
                 }
             }
+            .toolbarBackground(Theme.bg, for: .navigationBar)
             // 保存按钮用 safeAreaInset 固定在底部：它在滚动区之外**永远可见**，
             // 不像工具栏按钮那样会被键盘挡住的滚动区盖住（踩过这个坑）。
             .safeAreaInset(edge: .bottom) { saveBar }
+            .presentationBackground(Theme.bg)
         }
     }
 
     /// 底部保存栏
     @ViewBuilder
     private var saveBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if isBatchEntry {
                 Button {
                     save(.continueBatch)
                 } label: {
-                    Label("保存并继续", systemImage: "checkmark.circle")
-                        .frame(maxWidth: .infinity)
+                    Label("保存并继续", systemImage: "plus.circle")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(LuckySecondaryButtonStyle())
 
                 Button {
                     save(.finish)
                 } label: {
-                    Label("保存并结束", systemImage: "checkmark.circle.fill")
-                        .frame(maxWidth: .infinity)
+                    Label("保存并结束", systemImage: "checkmark")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(LuckyPrimaryButtonStyle())
             } else {
                 Button {
                     save(.finish)
                 } label: {
                     Label("保存", systemImage: "checkmark")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(LuckyPrimaryButtonStyle())
             }
         }
-        .controlSize(.large)
-        .padding(.horizontal)
+        .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(.bar)
+        .background(
+            LinearGradient(
+                colors: [Theme.bg.opacity(0), Theme.bg.opacity(0.95), Theme.bg],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
     }
 
     /// 把这次填的值整理成下一件的继承值，并请表单执行保存

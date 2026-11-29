@@ -30,12 +30,13 @@ struct PhotoThumbnailView: View {
         }
     }
 
+    /// 没图时的占位：米白底 + 淡金线稿，比系统灰块更贴主题
     private var placeholder: some View {
         ZStack {
-            Color(.secondarySystemBackground)
+            Theme.bgDeep
             Image(systemName: "tshirt")
-                .font(.title3)
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 22, weight: .light))
+                .foregroundStyle(Theme.inkFaint.opacity(0.7))
         }
     }
 }

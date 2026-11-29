@@ -34,7 +34,13 @@ struct PhotoViewerView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            // 深墨底而不是纯黑：和米白纸形成同一套暖色关系，照片也不显得脏
+            LinearGradient(
+                colors: [Color(hex: 0x241B16), Color(hex: 0x120D0A)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
 
             if let image {
                 ZoomablePhoto(image: image)
@@ -62,7 +68,7 @@ struct PhotoViewerView: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(.black.opacity(0.45), in: Capsule())
+                    .background(Theme.ink.opacity(0.7), in: Capsule())
                     .padding(.bottom, 28)
             }
         }

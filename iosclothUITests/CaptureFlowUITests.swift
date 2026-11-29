@@ -40,7 +40,7 @@ final class CaptureFlowUITests: XCTestCase {
 
         // 保存并结束 → 回到衣柜，能看到刚录入的衣服
         XCTAssertTrue(
-            app.navigationBars["衣柜"].waitForExistence(timeout: 20),
+            app.staticTexts["closet-title"].waitForExistence(timeout: 20),
             "保存后应该回到衣柜"
         )
         XCTAssertTrue(
@@ -112,7 +112,7 @@ final class CaptureFlowUITests: XCTestCase {
         fillName(app, "继承结果")
         tapSave(app, "保存并结束")
 
-        XCTAssertTrue(app.navigationBars["衣柜"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["closet-title"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["继承结果"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["继承源"].waitForExistence(timeout: 20), "第一件也该在")
     }
@@ -128,7 +128,7 @@ final class CaptureFlowUITests: XCTestCase {
         app.buttons["取消"].firstMatch.tap()
 
         XCTAssertTrue(
-            app.navigationBars["衣柜"].waitForExistence(timeout: 15),
+            app.staticTexts["closet-title"].waitForExistence(timeout: 15),
             "取消后应该回到衣柜"
         )
         XCTAssertTrue(
@@ -154,7 +154,7 @@ final class CaptureFlowUITests: XCTestCase {
         )
 
         app.buttons["取消"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["衣柜"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["closet-title"].waitForExistence(timeout: 15))
         XCTAssertTrue(
             app.staticTexts["衣柜还是空的"].waitForExistence(timeout: 10),
             "放弃录入不该产生任何衣物"
@@ -165,7 +165,7 @@ final class CaptureFlowUITests: XCTestCase {
 
     /// 衣柜 → 添加菜单 → 录入入口页
     private func openCaptureEntry(_ app: XCUIApplication) {
-        app.tabBars.buttons["衣柜"].firstMatch.tap()
+        app.buttons["tab-closet"].firstMatch.tap()
         app.buttons["添加"].firstMatch.tap()
 
         let captureEntry = app.buttons["拍照 / 从相册录入"].firstMatch
@@ -271,7 +271,7 @@ final class GarmentTemplateUITests: XCTestCase {
     }
 
     private func openCaptureEntry(_ app: XCUIApplication) {
-        app.tabBars.buttons["衣柜"].firstMatch.tap()
+        app.buttons["tab-closet"].firstMatch.tap()
         app.buttons["添加"].firstMatch.tap()
         let entry = app.buttons["拍照 / 从相册录入"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
@@ -300,7 +300,7 @@ final class OutfitBuilderUITests: XCTestCase {
     func testBuildOutfitManuallyAndSave() throws {
         let app = launchWithSampleWardrobe()
 
-        app.tabBars.buttons["搭配"].firstMatch.tap()
+        app.buttons["tab-outfit"].firstMatch.tap()
 
         let buildButton = app.buttons["自己搭一套"].firstMatch
         XCTAssertTrue(buildButton.waitForExistence(timeout: 10), "「自己搭一套」必须出现在搭配页顶部")
@@ -328,7 +328,7 @@ final class OutfitBuilderUITests: XCTestCase {
         saveButton.tap()
 
         // 在「我的搭配」里能看到
-        app.tabBars.buttons["我的搭配"].firstMatch.tap()
+        app.buttons["tab-saved"].firstMatch.tap()
         let saved = app.staticTexts.containing(
             NSPredicate(format: "label CONTAINS '白色衬衫'")
         ).firstMatch
@@ -339,7 +339,7 @@ final class OutfitBuilderUITests: XCTestCase {
     func testIncompleteOutfitCannotBeSaved() throws {
         let app = launchWithSampleWardrobe()
 
-        app.tabBars.buttons["搭配"].firstMatch.tap()
+        app.buttons["tab-outfit"].firstMatch.tap()
         app.buttons["自己搭一套"].firstMatch.tap()
 
         app.buttons["slot-top"].firstMatch.tap()
@@ -361,7 +361,7 @@ final class SettingsUITests: XCTestCase {
         app.launchArguments += ["-uitest-reset-data"]
         app.launch()
 
-        app.tabBars.buttons["设置"].firstMatch.tap()
+        app.buttons["tab-settings"].firstMatch.tap()
 
         let toggle = app.switches["auto-remove-background"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), "设置里应该有「拍照后自动去背景」")

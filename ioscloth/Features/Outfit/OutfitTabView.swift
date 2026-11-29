@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 
 /// 「今天穿什么」—— 默认 Tab，最高频的场景（DESIGN.md §6）。
+///
+/// 运势感来自三处：顶部的问候与日期、今日幸运色、以及把推荐结果做成「签文」。
 struct OutfitTabView: View {
     @Environment(\.modelContext) private var context
 
@@ -16,78 +18,144 @@ struct OutfitTabView: View {
     /// 自己搭一套
     @State private var isBuilding = false
 
+    /// 衣柜空的时候，引导用户去衣柜 Tab
+    var onOpenCloset: () -> Void = {}
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    weatherBar
-                    if wearingItems.isEmpty {
-                        emptyState
-                    } else {
-                        buildCTA
-                        recommendationHeader
-                        results
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
-            }
-            .navigationTitle("今天穿什么")
-            .safeAreaInset(edge: .bottom) { bottomActionBar }
-            .overlay(alignment: .top) {
-                if let savedMessage {
-                    Text(savedMessage)
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.thinMaterial, in: Capsule())
-                        .padding(.top, 8)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+        ScrollView {
+            VStack(spacing: 16) {
+                header
+
+                if wearingItems.isEmpty {
+                    emptyState
+                } else {
+                    weatherCard
+                    LuckyColorCard(color: luckyColor.color, name: luckyColor.name, note: luckyColor.note)
+                    buildCTA
+                    recommendationSection
                 }
             }
-            .sheet(isPresented: $isBuilding) {
-                OutfitBuilderView(temperature: temperature, season: season)
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .overlay(alignment: .top) {
+            if let savedMessage {
+                Text(savedMessage)
+                    .font(Theme.font(13, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(Theme.goldLight))
+                    .shadow(color: Theme.shadow.opacity(0.15), radius: 10, y: 4)
+                    .padding(.top, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
-            .onChange(of: temperature) { _, _ in generate() }
-            .onChange(of: season) { _, _ in generate() }
-            .onAppear { if drafts.isEmpty { generate() } }
+        }
+        .sheet(isPresented: $isBuilding) {
+            OutfitBuilderView(temperature: temperature, season: season)
+        }
+        .onChange(of: temperature) { _, _ in generate() }
+        .onChange(of: season) { _, _ in generate() }
+        .onAppear { if drafts.isEmpty { generate() } }
+    }
+
+    // MARK: - 顶部
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Self.dateText)
+                    .font(Theme.font(12, weight: .medium))
+                    .foregroundStyle(Theme.inkFaint)
+
+                Text("\(Self.greeting)，今天穿什么")
+                    .font(Theme.title)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+
+            Spacer(minLength: 8)
+
+            SealStamp(text: "好运", size: 46)
+        }
+        .padding(.top, 4)
+    }
+
+    private static var dateText: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 EEEE"
+        return formatter.string(from: .now)
+    }
+
+    private static var greeting: String {
+        switch Calendar.current.component(.hour, from: .now) {
+        case 5..<11: "早上好"
+        case 11..<14: "中午好"
+        case 14..<18: "下午好"
+        default: "晚上好"
         }
     }
 
-    // MARK: - 天气条
+    /// 今日幸运色：由当天在一年中的序号决定，同一天内不变
+    private var luckyColor: (color: Color, name: String, note: String) {
+        let options: [(Color, String, String)] = [
+            (Theme.primary, "朱砂红", "有喜事的日子，穿红最提气"),
+            (Theme.gold, "发财金", "适合戴点亮的东西出门"),
+            (Theme.jade, "青玉绿", "心平气和，适合安静的一天"),
+            (Color(hex: 0xE98C7D), "桃粉", "人缘不错，适合见朋友"),
+            (Color(hex: 0x8F82C9), "藕荷紫", "适合做点自己想做的事"),
+            (Color(hex: 0x4F9AA8), "湖水蓝", "脑子清楚，适合谈事情"),
+        ]
+        let day = Calendar.current.ordinality(of: .day, in: .year, for: .now) ?? 0
+        let pick = options[day % options.count]
+        return (pick.0, pick.1, pick.2)
+    }
+
+    // MARK: - 天气卡
     //
     // v1 手动输入温度。接天气 API 需要付费开发者账号，等确认后再说（DESIGN.md D5）。
 
-    private var weatherBar: some View {
-        VStack(spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("今天")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("\(Int(temperature.rounded()))°C")
-                        .font(.system(size: 34, weight: .semibold, design: .rounded))
-                }
+    private var weatherCard: some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(Int(temperature.rounded()))")
+                    .font(Theme.font(44, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                Text("°C")
+                    .font(Theme.font(18, weight: .semibold))
+                    .foregroundStyle(Theme.inkSoft)
+                    .offset(y: -14)
+
                 Spacer()
-                Image(systemName: "thermometer.medium")
-                    .font(.largeTitle)
-                    .foregroundStyle(.tertiary)
-            }
 
-            Slider(value: $temperature, in: -15...38, step: 1) {
-                Text("温度")
-            } minimumValueLabel: {
-                Text("-15°").font(.caption2).foregroundStyle(.secondary)
-            } maximumValueLabel: {
-                Text("38°").font(.caption2).foregroundStyle(.secondary)
-            }
-
-            Picker("季节", selection: $season) {
-                ForEach(Season.allCases) { item in
-                    Text(item.displayName).tag(item)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("今天体感")
+                        .font(Theme.mini)
+                        .foregroundStyle(Theme.inkFaint)
+                    Text(season.displayName)
+                        .font(Theme.font(13, weight: .bold))
+                        .foregroundStyle(Theme.primary)
                 }
             }
-            .pickerStyle(.segmented)
+
+            Slider(value: $temperature, in: -15...38, step: 1)
+                .tint(Theme.primary)
+
+            HStack(spacing: 8) {
+                ForEach(Season.allCases) { item in
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) { season = item }
+                    } label: {
+                        FilterChip(title: item.displayName, isActive: season == item)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 0)
+            }
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -95,15 +163,18 @@ struct OutfitTabView: View {
                         Button {
                             toggle(tag)
                         } label: {
-                            FilterChip(title: tag.displayName, isActive: styles.contains(tag))
+                            FilterChip(
+                                title: tag.displayName,
+                                isActive: styles.contains(tag),
+                                color: Theme.jade
+                            )
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
         }
-        .padding(14)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .luckyCard(padding: 16)
     }
 
     // MARK: - 自己搭一套（主功能）
@@ -117,92 +188,97 @@ struct OutfitTabView: View {
             isBuilding = true
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(.white.opacity(0.22))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: "hanger")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("自己搭一套")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                        .font(Theme.font(18, weight: .bold))
+                        .foregroundStyle(.white)
                     Text("从衣柜里挑上装、下装、鞋…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.font(12))
+                        .foregroundStyle(.white.opacity(0.85))
                 }
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.8))
             }
             .padding(16)
-            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Theme.primary, Theme.primaryDeep],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .shadow(color: Theme.primary.opacity(0.32), radius: 16, x: 0, y: 8)
+            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityIdentifier("自己搭一套")
     }
 
-    private var recommendationHeader: some View {
-        HStack {
-            Text("不知道穿什么？让我推荐")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(.top, 4)
-    }
+    // MARK: - 推荐
 
-    // MARK: - 结果
+    private var recommendationSection: some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionHeader(title: "不知道穿什么？抽一签", trailing: "\(candidateCount) 件候选")
 
-    @ViewBuilder
-    private var results: some View {
-        if drafts.isEmpty {
-            ContentUnavailableView {
-                Label("暂时搭不出来", systemImage: "wand.and.stars")
-            } description: {
-                Text("这个温度下没有合适的衣服。可能是温度区间没标对，或者衣服还在「已收纳」状态。")
-            } actions: {
-                Button("换一批") { generate() }
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { generate() }
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.primary)
+                        .padding(7)
+                        .background(Circle().fill(Theme.primaryLight))
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityIdentifier("换一批")
+                .accessibilityLabel("换一批")
             }
-            .padding(.top, 24)
-        } else {
-            ForEach(Array(drafts.enumerated()), id: \.offset) { index, draft in
-                OutfitCardView(
-                    draft: draft,
-                    onSave: { save(draft) },
-                    onRegenerate: { regenerate(at: index) }
+
+            if drafts.isEmpty {
+                LuckyEmptyState(
+                    title: "暂时搭不出来",
+                    message: "这个温度下没有合适的衣服。\n可能是温度区间没标对，或者衣服还在「已收纳」状态。"
                 )
+            } else {
+                ForEach(Array(drafts.enumerated()), id: \.offset) { index, draft in
+                    OutfitCardView(
+                        draft: draft,
+                        onSave: { save(draft) },
+                        onRegenerate: { regenerate(at: index) }
+                    )
+                }
             }
         }
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label("衣柜是空的", systemImage: "tshirt")
-        } description: {
-            Text("先去「衣柜」Tab 添加几件衣服，这里就会开始给你搭。")
-        }
-        .padding(.top, 24)
-    }
-
-    private var bottomActionBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                generate()
-            } label: {
-                Label("换一批", systemImage: "arrow.triangle.2.circlepath")
-                    .frame(maxWidth: .infinity)
+        VStack(spacing: 16) {
+            LuckyEmptyState(
+                title: "衣柜是空的",
+                message: "先去衣柜添几件衣服，\n这里就会开始给你搭。"
+            ) {
+                Button("去衣柜添加") { onOpenCloset() }
+                    .buttonStyle(LuckyPrimaryButtonStyle())
+                    .frame(width: 190)
             }
-            .buttonStyle(.bordered)
-
-            Text("\(candidateCount) 件候选")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.top, 20)
     }
 
     // MARK: - 动作

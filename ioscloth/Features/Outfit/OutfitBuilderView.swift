@@ -27,98 +27,203 @@ struct OutfitBuilderView: View {
     @State private var name = ""
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let hint = OutfitRules.missingHint(selection) {
-                    Section {
-                        Label(hint, systemImage: "exclamationmark.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                    }
-                }
+        ZStack {
+            LuckyBackground()
 
-                Section {
-                    ForEach(OutfitRules.visibleSlots(for: selection), id: \.self) { slot in
-                        slotRow(slot)
-                    }
-                } header: {
-                    Text("挑衣服")
-                } footer: {
-                    Text("点一行选衣服；再点一次可以换或清空。")
+            ScrollView {
+                VStack(spacing: 14) {
+                    header
+                    slotsCard
+                    nameCard
                 }
-
-                Section("这套的名字（可留空）") {
-                    TextField(OutfitRules.autoName(selection), text: $name)
-                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 24)
             }
-            .navigationTitle("自己搭一套")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { save() }
-                        .disabled(!OutfitRules.isComplete(selection))
-                }
-            }
-            .sheet(item: $pickingSlot) { slot in
-                SlotPickerSheet(
-                    slot: slot,
-                    temperature: temperature,
-                    season: season,
-                    items: candidates(for: slot),
-                    selected: selection[slot]
-                ) { picked in
-                    apply(picked, to: slot)
-                    pickingSlot = nil
-                }
+        }
+        .safeAreaInset(edge: .bottom) {
+            saveBar
+        }
+        .presentationBackground(Theme.bg)
+        .sheet(item: $pickingSlot) { slot in
+            SlotPickerSheet(
+                slot: slot,
+                temperature: temperature,
+                season: season,
+                items: candidates(for: slot),
+                selected: selection[slot]
+            ) { picked in
+                apply(picked, to: slot)
+                pickingSlot = nil
             }
         }
     }
 
-    // MARK: - 行
+    // MARK: - 顶部
+
+    private var header: some View {
+        HStack {
+            Button("取消") { dismiss() }
+                .font(Theme.font(15, weight: .medium))
+                .foregroundStyle(Theme.inkSoft)
+
+            Spacer()
+
+            VStack(spacing: 1) {
+                Text("自己搭一套")
+                    .font(Theme.font(17, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                Text("\(season.displayName)\(temperature.map { " · \(Int($0.rounded()))°C" } ?? "")")
+                    .font(Theme.font(10))
+                    .foregroundStyle(Theme.inkFaint)
+            }
+
+            Spacer()
+
+            // 占位，让标题居中
+            Text("取消").font(Theme.font(15)).opacity(0)
+        }
+        .padding(.top, 6)
+    }
+
+    // MARK: - 部位
+
+    private var slotsCard: some View {
+        VStack(spacing: 0) {
+            if let hint = OutfitRules.missingHint(selection) {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 13))
+                    Text(hint)
+                        .font(Theme.font(12, weight: .medium))
+                    Spacer()
+                }
+                .foregroundStyle(Theme.goldDeep)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Theme.goldLight)
+                )
+                .padding(.bottom, 10)
+            }
+
+            ForEach(Array(OutfitRules.visibleSlots(for: selection).enumerated()), id: \.element) { index, slot in
+                slotRow(slot)
+
+                if index < OutfitRules.visibleSlots(for: selection).count - 1 {
+                    Divider()
+                        .background(Theme.line)
+                        .padding(.leading, 66)
+                }
+            }
+        }
+        .luckyCard(padding: 14)
+    }
 
     private func slotRow(_ slot: OutfitSlot) -> some View {
         Button {
             pickingSlot = slot
         } label: {
             HStack(spacing: 12) {
-                if let item = selection[slot] {
-                    PhotoThumbnailView(thumbName: item.thumbFile, mainName: item.imageFile)
-                        .frame(width: 48, height: 48)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                } else {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color(.secondarySystemBackground))
-                        .frame(width: 48, height: 48)
-                        .overlay {
-                            Image(systemName: "plus")
-                                .foregroundStyle(.secondary)
-                        }
-                }
+                thumbnail(for: selection[slot])
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(slot.displayName)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text(selection[slot]?.displayName ?? "未选择")
-                        .font(.subheadline)
-                        .foregroundStyle(selection[slot] == nil ? .tertiary : .primary)
+                        .font(Theme.font(10, weight: .medium))
+                        .foregroundStyle(Theme.inkFaint)
+
+                    Text(selection[slot]?.displayName ?? "点一下挑一件")
+                        .font(Theme.font(15, weight: selection[slot] == nil ? .regular : .semibold))
+                        .foregroundStyle(selection[slot] == nil ? Theme.inkFaint : Theme.ink)
+                        .lineLimit(1)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.inkFaint)
             }
+            .padding(.vertical, 9)
             // 关键：让整行都可点。否则中间那段 Spacer 不接收点击，
             // 用户点在行的空白处会没反应（自己测的时候也踩到了）。
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityIdentifier("slot-\(slot.rawValue)")
+    }
+
+    private func thumbnail(for item: Clothing?) -> some View {
+        Group {
+            if let item {
+                PhotoThumbnailView(thumbName: item.thumbFile, mainName: item.imageFile)
+                    .frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(Theme.line, lineWidth: 1)
+                    )
+            } else {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(Theme.bg)
+                    .frame(width: 52, height: 52)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    )
+                    .overlay {
+                        Image(systemName: "plus")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.inkFaint)
+                    }
+            }
+        }
+    }
+
+    // MARK: - 名字
+
+    private var nameCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "给这套起个名字", trailing: "可留空")
+
+            TextField(OutfitRules.autoName(selection), text: $name)
+                .font(Theme.font(15))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Theme.bg)
+                )
+        }
+        .luckyCard()
+    }
+
+    // MARK: - 保存栏
+
+    private var saveBar: some View {
+        VStack(spacing: 0) {
+            Button {
+                save()
+            } label: {
+                Label("保存这套", systemImage: "checkmark")
+            }
+            .buttonStyle(LuckyPrimaryButtonStyle())
+            .disabled(!OutfitRules.isComplete(selection))
+            .opacity(OutfitRules.isComplete(selection) ? 1 : 0.45)
+            .accessibilityIdentifier("保存")
+            .accessibilityLabel("保存")
+            .padding(.horizontal, 18)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+        }
+        .background(
+            LinearGradient(
+                colors: [Theme.bg.opacity(0), Theme.bg.opacity(0.95), Theme.bg],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
     }
 
     // MARK: - 数据
@@ -191,13 +296,14 @@ private struct SlotPickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
+                LuckyBackground()
+
                 if items.isEmpty {
-                    ContentUnavailableView {
-                        Label("这个部位还没有衣服", systemImage: "tshirt")
-                    } description: {
-                        Text("先去「衣柜」里加几件「\(slot.displayName)」，并且状态是「在穿」。")
-                    }
+                    LuckyEmptyState(
+                        title: "这个部位还没有衣服",
+                        message: "先去衣柜里加几件「\(slot.displayName)」，\n并且状态是「在穿」。"
+                    )
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 10) {
@@ -207,11 +313,12 @@ private struct SlotPickerSheet: View {
                                 } label: {
                                     candidateCard(item)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PressableStyle())
                                 .accessibilityIdentifier("candidate-\(item.displayName)")
                             }
                         }
-                        .padding(.horizontal)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 24)
                     }
                 }
             }
@@ -220,6 +327,7 @@ private struct SlotPickerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
+                        .tint(Theme.primary)
                 }
                 if selected != nil {
                     ToolbarItem(placement: .primaryAction) {
@@ -232,24 +340,24 @@ private struct SlotPickerSheet: View {
 
     private func candidateCard(_ item: Clothing) -> some View {
         let isSelected = selected?.id == item.id
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 5) {
             PhotoThumbnailView(thumbName: item.thumbFile, mainName: item.imageFile)
-                .frame(height: 110)
+                .frame(height: 108)
                 .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(Color.accentColor, lineWidth: 3)
-                    }
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(isSelected ? Theme.primary : Theme.line, lineWidth: isSelected ? 2.5 : 1)
                 }
 
             Text(item.displayName)
-                .font(.caption)
+                .font(Theme.font(13, weight: .semibold))
+                .foregroundStyle(Theme.ink)
                 .lineLimit(1)
+
             Text(item.temperatureLabel)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(Theme.font(10))
+                .foregroundStyle(Theme.inkFaint)
         }
     }
 }

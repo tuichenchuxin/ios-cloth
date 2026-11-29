@@ -141,72 +141,75 @@ struct CaptureFlowView: View {
 
     private var entryScreen: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Spacer()
+            ZStack {
+                LuckyBackground()
 
-                if recordedCount > 0 {
-                    VStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.green)
-                        Text("已录入 \(recordedCount) 件")
-                            .font(.headline)
+                VStack(spacing: 22) {
+                    Spacer(minLength: 0)
+
+                    VStack(spacing: 14) {
+                        ZStack {
+                            Circle()
+                                .fill(recordedCount > 0 ? Theme.goldLight : Theme.primaryLight)
+                                .frame(width: 104, height: 104)
+
+                            Image(systemName: recordedCount > 0 ? "checkmark" : "hanger")
+                                .font(.system(size: 42, weight: .semibold))
+                                .foregroundStyle(recordedCount > 0 ? Theme.goldDeep : Theme.primary)
+                        }
+
+                        Text(recordedCount > 0 ? "已录入 \(recordedCount) 件" : "开始录入衣物")
+                            .font(Theme.font(22, weight: .bold))
+                            .foregroundStyle(Theme.ink)
+
+                        Text(recordedCount > 0
+                             ? "接着拍下一件，季节和温度会自动沿用。"
+                             : "选模板拍照会把衣服摆正、自动裁成方形；\n选「自由」则用系统相机 + 系统裁剪。")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.inkSoft)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(3)
                     }
+
+                    Spacer(minLength: 0)
+
+                    VStack(spacing: 12) {
+                        templatePicker
+
+                        Button {
+                            startCamera()
+                        } label: {
+                            Label(template == .free ? "自由拍照" : "拍照（\(template.displayName)模板）", systemImage: "camera.fill")
+                        }
+                        .buttonStyle(LuckyPrimaryButtonStyle())
+                        // 文案会随模板变化，所以给稳定标识供测试/无障碍使用
+                        .accessibilityIdentifier("entry-camera")
+
+                        Button {
+                            startLibrary()
+                        } label: {
+                            Label("从相册选", systemImage: "photo.on.rectangle")
+                        }
+                        .buttonStyle(LuckySecondaryButtonStyle())
+                        .accessibilityIdentifier("entry-library")
+
+                        if !SystemImagePicker.isCameraAvailable {
+                            Text("模拟器没有相机，请用「从相册选」。")
+                                .font(Theme.font(11))
+                                .foregroundStyle(Theme.inkFaint)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 28)
                 }
-
-                VStack(spacing: 10) {
-                    Image(systemName: "tshirt")
-                        .font(.system(size: 52))
-                        .foregroundStyle(.tertiary)
-                    Text(recordedCount > 0 ? "继续录下一件" : "开始录入衣物")
-                        .font(.title3.weight(.medium))
-                    Text("选模板拍照会把衣服摆正、自动裁成方形；选「自由」则用系统相机+系统裁剪。季节和温度会沿用上一件。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                }
-
-                Spacer()
-
-                VStack(spacing: 12) {
-                    templatePicker
-
-                    Button {
-                        startCamera()
-                    } label: {
-                        Label(template == .free ? "自由拍照" : "拍照（\(template.displayName)模板）", systemImage: "camera.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    // 文案会随模板变化，所以给稳定标识供测试/无障碍使用
-                    .accessibilityIdentifier("entry-camera")
-
-                    Button {
-                        startLibrary()
-                    } label: {
-                        Label("从相册选", systemImage: "photo.on.rectangle")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("entry-library")
-
-                    if !SystemImagePicker.isCameraAvailable {
-                        Text("模拟器没有相机，请用「从相册选」。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 32)
             }
             .navigationTitle("添加衣物")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Theme.bg, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(recordedCount > 0 ? "完成" : "取消", action: onFinish)
+                        .tint(Theme.primary)
                 }
             }
         }

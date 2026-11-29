@@ -211,6 +211,56 @@ pinch m=3.68 a=0.05,0.05 s=7.109 off=27,27  ← 第二次更靠左上
 - ⚠️ **模拟器跑不了**：Vision 推理需要真机（报 `Could not create inference context`），
   所以这个功能只能在真机上验证；模拟器上永远走「保留原图」的兜底
 
+## 视觉系统：「好运衣橱」
+
+整体气质：**年画的红与金，配宣纸的米白**。不是极简冷淡风，也不是饱和的国潮贴图，
+而是「温暖、干净、有一点点仪式感」。
+
+### 配色（`ioscloth/DesignSystem/Theme.swift`）
+
+| 角色 | 值 | 用途 |
+|---|---|---|
+| 底色 | `#FDF6EA` / `#F7EAD3` | 页面底、卡片内的浅块 |
+| 主色（朱砂红） | `#C94B3F` / 深 `#9E352C` / 浅 `#FBE3DE` | 主按钮、Tab 选中、印章 |
+| 金（发财金） | `#E3A82B` / 深 `#B8801A` / 浅 `#FBF0D2` | 点缀、四叶草、提示 |
+| 青玉 | `#3F7D6A` / 浅 `#E4F1EC` | 风格标签、成功态 |
+| 墨 | `#3A2E24` / `#8B7A67` / `#B6A995` | 正文三级灰 |
+| 线 | `#EFE2CD` | 描边、分隔 |
+
+字体统一 `.rounded`（圆体），标题 17–28pt bold，正文 13–15pt。
+
+### 组件（`ioscloth/DesignSystem/Components.swift`）
+
+`LuckyCard`（白底 24pt 圆角 + 暖色阴影）、`SectionHeader`（金点 + 标题）、
+`TagChip` / `FilterChip`、`LuckyPrimaryButtonStyle`（红胶囊 + 彩色阴影）、
+`LuckySecondaryButtonStyle`、`PressableStyle`、`SealStamp`（朱砂印章）、
+`CloverShape`（四叶草线稿）、`LuckyEmptyState`、`LuckyBackground`（米白 + 顶光 + 云纹）、
+`LuckyColorCard`。
+
+### 三个「好运」符号
+
+1. **签文卡**：推荐结果做成签的样子 —— 左侧朱砂竖条写「上上签」，
+   右上角「今日签」小标签。求签对应「今天穿什么」这件小事。
+2. **今日幸运色**：由当天日期决定（同一天内不变），每天一个颜色 + 一句短话。
+   **纯装饰，不参与推荐** —— 它只负责给一天一个小仪式，不制造假因果。
+3. **四叶草**：空状态插画、设置页角标、App 图标中心。
+
+### 底部标签栏
+
+自绘浮动胶囊（`LuckyTabBar`），选中项是红色胶囊 + 白字，底部有米白渐隐
+让内容从胶囊下方滚过时不穿透。系统 `TabView` 的 tabItem 改不动样式，所以自绘；
+代价是四个页面用 ZStack 常驻保状态（切 Tab 不丢筛选条件和推荐结果）。
+
+### App 图标
+
+`scripts/make-icon.swift` 用 CoreGraphics 全矢量生成 1024×1024：
+朱砂红渐变底 + 碎金点 + 金色四叶草 + 奶白印章里一个朱砂衣架。
+改配色只需改脚本里的十六进制，重跑：
+
+```bash
+swift scripts/make-icon.swift ioscloth/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+```
+
 ### 已定但未做（下轮候选）
 
 | 项 | 说明 |
