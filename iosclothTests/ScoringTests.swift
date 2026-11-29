@@ -113,13 +113,18 @@ final class ScoringTests: XCTestCase {
 
     // MARK: - 候选池
 
+    /// 夏装整体不该混进冬天的候选。
+    ///
+    /// 唯一的例外是**上装**：天冷时薄上衣会以「内搭」身份进池（叠穿要用），
+    /// 但它永远不会被当成主上装挑走 —— 那条约束由 `pick(mustFitTemperature:)` 保证，
+    /// 对应测试见 `OutfitEngineTests.testWarmerTopEntersPoolAsInnerLayerWhenCold`。
     func testCandidatesExcludeUnrelatedSeasonsAndTemperatures() {
         let candidates = OutfitEngine.candidates(from: makeWardrobe(), request: winter)
         let names = Set(candidates.map(\.item.name))
         XCTAssertTrue(names.contains("羽绒服"))
         XCTAssertTrue(names.contains("羊毛裤"))
         XCTAssertFalse(names.contains("短裤"), "夏季短裤不该出现在 0°C 的候选里")
-        XCTAssertFalse(names.contains("薄T恤"), "夏季 T 恤不该出现在 0°C 的候选里")
+        XCTAssertTrue(names.contains("薄T恤"), "薄上装冷天可作为内搭进池")
     }
 
     func testCandidatesAreSortedByScoreDescending() {

@@ -406,24 +406,26 @@ final class WardrobePersistenceTests: XCTestCase {
         guard let draft = drafts.first else { return XCTFail("没有生成搭配") }
         let outfit = Outfit(styleTags: request.styles, seasons: [request.season], isGenerated: true)
         context.insert(outfit)
-        for (slot, item) in draft.assignments {
-            let outfitItem = OutfitItem(slot: slot, clothing: item)
-            outfitItem.outfit = outfit
-            context.insert(outfitItem)
-            item.wearCount += 1
-            item.lastWorn = .now
+        for (slot, items) in draft.assignments {
+            for (layer, item) in items.enumerated() {
+                let outfitItem = OutfitItem(slot: slot, clothing: item, layer: layer)
+                outfitItem.outfit = outfit
+                context.insert(outfitItem)
+                item.wearCount += 1
+                item.lastWorn = .now
+            }
         }
         try context.save()
 
         // 5. 校验落库结果
         let savedOutfits = try context.fetch(FetchDescriptor<Outfit>())
         XCTAssertEqual(savedOutfits.count, 1)
-        XCTAssertEqual(savedOutfits[0].items.count, draft.assignments.count)
+        XCTAssertEqual(savedOutfits[0].items.count, draft.allItems.count)
         XCTAssertEqual(savedOutfits[0].items.count, Set(savedOutfits[0].items.map(\.id)).count)
 
         // 6. 穿过的衣服 wearCount 应该被记上
         let worn = try context.fetch(FetchDescriptor<Clothing>()).filter { $0.wearCount > 0 }
-        XCTAssertEqual(worn.count, draft.assignments.count)
+        XCTAssertEqual(worn.count, draft.allItems.count)
         XCTAssertTrue(worn.allSatisfy { $0.lastWorn != nil })
 
         // 7. 再生成一次：刚穿过的应该被扣分（新鲜度惩罚）

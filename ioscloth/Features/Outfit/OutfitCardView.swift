@@ -59,7 +59,7 @@ struct OutfitCardView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
-                    ForEach(draft.orderedAssignments, id: \.slot) { entry in
+                    ForEach(draft.orderedAssignments, id: \.item.id) { entry in
                         VStack(spacing: 5) {
                             TappablePhoto(
                                 mainName: entry.item.imageFile,
@@ -73,7 +73,7 @@ struct OutfitCardView: View {
                                     .strokeBorder(Theme.line, lineWidth: 1)
                             )
 
-                            Text(entry.slot.displayName)
+                            Text(layerLabel(for: entry))
                                 .font(Theme.font(10, weight: .medium))
                                 .foregroundStyle(Theme.inkFaint)
 
@@ -89,7 +89,7 @@ struct OutfitCardView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(draft.orderedAssignments, id: \.slot) { entry in
+                ForEach(draft.orderedAssignments, id: \.item.id) { entry in
                     HStack(alignment: .top, spacing: 6) {
                         Circle()
                             .fill(Theme.gold.opacity(0.55))
@@ -124,5 +124,17 @@ struct OutfitCardView: View {
 
     private var request: OutfitRequest {
         OutfitRequest(temperature: draft.temperature, season: draft.season)
+    }
+
+    /// 同部位多件时标出层次，避免两行都写「上衣」看不出先后
+    private func layerLabel(for entry: (slot: OutfitSlot, item: Clothing)) -> String {
+        let members = draft.items(for: entry.slot)
+        guard members.count > 1,
+              let index = members.firstIndex(where: { $0.id == entry.item.id }) else {
+            return entry.slot.displayName
+        }
+        if index == 0 { return "\(entry.slot.displayName) · 内" }
+        if index == members.count - 1 { return "\(entry.slot.displayName) · 外" }
+        return "\(entry.slot.displayName) · 中"
     }
 }

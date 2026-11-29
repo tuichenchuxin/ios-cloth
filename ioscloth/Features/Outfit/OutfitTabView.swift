@@ -326,16 +326,19 @@ struct OutfitTabView: View {
             seasons: [season],
             isGenerated: true
         )
-        outfit.tempMin = draft.assignments.values.map(\.tempMin).min() ?? temperature
-        outfit.tempMax = draft.assignments.values.map(\.tempMax).max() ?? temperature
+        outfit.tempMin = draft.allItems.map(\.tempMin).min() ?? temperature
+        outfit.tempMax = draft.allItems.map(\.tempMax).max() ?? temperature
 
         context.insert(outfit)
-        for (slot, item) in draft.assignments {
-            let outfitItem = OutfitItem(slot: slot, clothing: item)
-            outfitItem.outfit = outfit
-            context.insert(outfitItem)
-            item.wearCount += 1
-            item.lastWorn = .now
+        for (slot, items) in draft.assignments {
+            // 同一部位可能是叠穿的多件，数组顺序就是从里到外
+            for (layer, item) in items.enumerated() {
+                let outfitItem = OutfitItem(slot: slot, clothing: item, layer: layer)
+                outfitItem.outfit = outfit
+                context.insert(outfitItem)
+                item.wearCount += 1
+                item.lastWorn = .now
+            }
         }
 
         try? context.save()

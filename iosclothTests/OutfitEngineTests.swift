@@ -29,10 +29,10 @@ final class OutfitEngineTests: XCTestCase {
 
         XCTAssertFalse(drafts.isEmpty, "0°C 以下应该能搭出至少一套")
         for draft in drafts {
-            XCTAssertNotNil(draft.item(for: .outerwear), "低于 \(OutfitEngine.outerwearRequiredBelow)°C 必须有外套")
-            XCTAssertNotNil(draft.item(for: .top))
-            XCTAssertNotNil(draft.item(for: .bottom))
-            XCTAssertNotNil(draft.item(for: .shoes))
+            XCTAssertFalse(draft.items(for: .outerwear).isEmpty, "低于 \(OutfitEngine.outerwearRequiredBelow)°C 必须有外套")
+            XCTAssertFalse(draft.items(for: .top).isEmpty)
+            XCTAssertFalse(draft.items(for: .bottom).isEmpty)
+            XCTAssertFalse(draft.items(for: .shoes).isEmpty)
         }
     }
 
@@ -43,8 +43,8 @@ final class OutfitEngineTests: XCTestCase {
         let drafts = OutfitEngine.generate(from: candidates, request: request)
 
         for draft in drafts {
-            let hasTopAndBottom = draft.item(for: .top) != nil && draft.item(for: .bottom) != nil
-            let hasDress = draft.item(for: .dress) != nil
+            let hasTopAndBottom = !draft.items(for: .top).isEmpty && !draft.items(for: .bottom).isEmpty
+            let hasDress = !draft.items(for: .dress).isEmpty
             XCTAssertTrue(hasTopAndBottom || hasDress, "上衣+下装 或 连衣裙，二者必居其一")
         }
     }
@@ -130,5 +130,105 @@ final class OutfitEngineTests: XCTestCase {
         }
         let orders = draft.orderedAssignments.map(\.slot.sortOrder)
         XCTAssertEqual(orders, orders.sorted(), "展示顺序必须是外套 → 上衣 → 下装 → 鞋")
+    }
+
+    // MARK: - 叠穿
+
+    /// 冷天应该能搭出「打底 + 毛衣」的两层上装
+    func testColdDayCanLayerTwoTops() {
+        let wardrobe = layeredWardrobe()
+        var found = false
+
+        for seed in UInt64(1)...20 {
+            let request = OutfitRequest(temperature: 5, season: .winter, limit: 5, seed: seed)
+            let candidates = OutfitEngine.candidates(from: wardrobe, request: request)
+            let drafts = OutfitEngine.generate(from: candidates, request: request)
+            if drafts.contains(where: { $0.items(for: .top).count == 2 }) {
+                found = true
+                break
+            }
+        }
+        XCTAssertTrue(found, "5°C 下应该至少能搭出一次两层上装")
+    }
+
+    /// 内层必须更薄：温度上限不低于外层
+    func testInnerLayerIsThinner() {
+        let wardrobe = layeredWardrobe()
+        for seed in UInt64(1)...20 {
+            let request = OutfitRequest(temperature: 5, season: .winter, limit: 5, seed: seed)
+            let candidates = OutfitEngine.candidates(from: wardrobe, request: request)
+            for draft in OutfitEngine.generate(from: candidates, request: request) {
+                let tops = draft.items(for: .top)
+                guard tops.count == 2 else { continue }
+                XCTAssertGreaterThanOrEqual(tops[0].tempMax, tops[1].tempMax, "内层（数组第一个）应该更薄")
+            }
+        }
+    }
+
+    /// 暖天不该叠穿，穿一件就好
+    func testWarmDayDoesNotLayer() {
+        let wardrobe = makeWardrobe()
+        let request = OutfitRequest(temperature: 26, season: .summer, limit: 5, seed: 9)
+        let candidates = OutfitEngine.candidates(from: wardrobe, request: request)
+        let drafts = OutfitEngine.generate(from: candidates, request: request)
+
+        XCTAssertFalse(drafts.isEmpty)
+        XCTAssertTrue(drafts.allSatisfy { $0.items(for: .top).count <= 1 }, "26°C 不该叠穿")
+    }
+
+    /// 冷天：偏暖的薄上装会以「内搭」身份进候选池，
+    /// 但主上装仍必须是温度匹配的那件（5°C 不能把衬衫当外套穿）
+    func testWarmerTopEntersPoolAsInnerLayerWhenCold() {
+        let thin = TestItem(name: "衬衫", seasons: [.summer], tempMin: 15, tempMax: 28, category: .top)
+        let winterTop = TestItem(name: "厚毛衣", seasons: [.winter], tempMin: -5, tempMax: 10, category: .top)
+        let pants = TestItem(name: "羊毛裤", seasons: [.winter], tempMin: -5, tempMax: 10, category: .bottom)
+        // 5°C 低于 outerwearRequiredBelow，必须有一件外套，否则整套搭不出来
+        let coat = TestItem(name: "羽绒服", seasons: [.winter], tempMin: -15, tempMax: 5, category: .outerwear)
+
+        let request = OutfitRequest(temperature: 5, season: .winter, limit: 5, seed: 3)
+        let candidates = OutfitEngine.candidates(from: [thin, winterTop, pants, coat], request: request)
+        XCTAssertEqual(candidates.count, 4, "薄衬衫应该以「内搭」身份进池")
+
+        let drafts = OutfitEngine.generate(from: candidates, request: request)
+        XCTAssertFalse(drafts.isEmpty)
+        for draft in drafts {
+            let tops = draft.items(for: .top)
+            XCTAssertEqual(tops.last?.name, "厚毛衣", "主上装必须是温度匹配的那件")
+            if tops.count == 2 {
+                XCTAssertEqual(tops.first?.name, "衬衫", "衬衫只能当内层")
+            }
+        }
+    }
+
+    /// 暖天不会因为这个规则把冷天衣服硬塞进来
+    func testColdOnlyOuterLayerNotForcedInWarmWeather() {
+        let coat = TestItem(name: "大衣", seasons: [.winter], tempMin: -10, tempMax: 5, category: .top)
+
+        let warm = OutfitRequest(temperature: 26, season: .summer)
+        let ids = Set(OutfitEngine.candidates(from: [coat], request: warm).map(\.item.id))
+        XCTAssertFalse(ids.contains(coat.id))
+    }
+
+    /// 叠穿的两件都要写进「穿过的」计数（保存逻辑依赖 allItems）
+    func testDraftAllItemsIncludesEveryLayer() {
+        let wardrobe = layeredWardrobe()
+        let request = OutfitRequest(temperature: 5, season: .winter, limit: 5, seed: 4)
+        let candidates = OutfitEngine.candidates(from: wardrobe, request: request)
+
+        for draft in OutfitEngine.generate(from: candidates, request: request) {
+            let expected = draft.assignments.values.reduce(0) { $0 + $1.count }
+            XCTAssertEqual(draft.allItems.count, expected)
+            XCTAssertEqual(draft.itemIDs.count, expected, "同一套里不该有重复衣物")
+        }
+    }
+
+    private func layeredWardrobe() -> [TestItem] {
+        [
+            TestItem(name: "打底衫", seasons: [.winter], tempMin: 8, tempMax: 22, category: .top, isLayerable: true),
+            TestItem(name: "厚毛衣", seasons: [.winter], tempMin: -5, tempMax: 10, category: .top),
+            TestItem(name: "羊毛裤", seasons: [.winter], tempMin: -5, tempMax: 10, category: .bottom),
+            TestItem(name: "羽绒服", seasons: [.winter], tempMin: -15, tempMax: 5, category: .outerwear),
+            TestItem(name: "短靴", seasons: [.winter], tempMin: -5, tempMax: 15, category: .shoes),
+        ]
     }
 }

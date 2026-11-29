@@ -77,24 +77,34 @@ struct ScoredClothing<Item: RecommendableClothing> {
     var score: Double { breakdown.total }
 }
 
-/// 生成的一套搭配。槽位 → 衣物。
+/// 生成的一套搭配。槽位 → 该槽位的衣物（数组顺序 = 从里到外）。
+///
+/// 一个槽位可以有多件，用于叠穿：天冷时上装可能是「打底 + 毛衣」。
 struct OutfitDraft<Item: RecommendableClothing> {
-    let assignments: [OutfitSlot: Item]
+    let assignments: [OutfitSlot: [Item]]
     let explanation: String
     let season: Season
     let temperature: Double
 
-    func item(for slot: OutfitSlot) -> Item? { assignments[slot] }
+    func items(for slot: OutfitSlot) -> [Item] { assignments[slot] ?? [] }
 
-    /// 按展示顺序排好的成员
+    /// 按展示顺序排好的成员：先部位，再部位内的层（从里到外）
     var orderedAssignments: [(slot: OutfitSlot, item: Item)] {
         assignments
-            .map { (slot: $0.key, item: $0.value) }
-            .sorted { $0.slot.sortOrder < $1.slot.sortOrder }
+            .flatMap { slot, items in items.map { (slot: slot, item: $0) } }
+            .sorted { lhs, rhs in
+                if lhs.slot.sortOrder != rhs.slot.sortOrder {
+                    return lhs.slot.sortOrder < rhs.slot.sortOrder
+                }
+                return false // 同部位保持传入顺序（稳定排序）
+            }
     }
 
+    /// 这套里的全部衣物
+    var allItems: [Item] { orderedAssignments.map(\.item) }
+
     /// 这套搭配能覆盖的成员 id（写测试、查冲突用）
-    var itemIDs: Set<UUID> { Set(assignments.values.map(\.id)) }
+    var itemIDs: Set<UUID> { Set(allItems.map(\.id)) }
 }
 
 /// 规则 + 打分的搭配引擎。v1 的原则：**可解释、可信、可干预**（DESIGN.md §4）。
@@ -158,6 +168,12 @@ enum OutfitEngine {
     // MARK: - 候选池
 
     /// 筛选能进入推荐的衣物：在穿 + （季节命中 或 温度区间覆盖 `temperature ± 3`）
+    ///
+    /// 冷天额外放行「偏暖的薄上装」：打底衫本身很薄，温度区间通常标得偏暖
+    /// （比如一件衬衫标 15–28°C），冬天正是要把它穿在毛衣里层 ——
+    /// 只按温度筛会把它挡在外面。
+    ///
+    /// 这样放进来的衣服**只能当内搭**，不能当主角：5°C 时不该把短袖当外套穿。
     static func candidates<Item: RecommendableClothing>(
         from all: [Item],
         request: OutfitRequest,
@@ -169,7 +185,10 @@ enum OutfitEngine {
                 let seasonHit = item.seasons.contains(request.season)
                 let tempHit = item.tempMin <= request.temperature + 3
                     && item.tempMax >= request.temperature - 3
-                return seasonHit || tempHit
+                let innerLayerHit = request.temperature < layeringBelow
+                    && item.category.slot == .top
+                    && (item.isLayerable || item.tempMin > request.temperature + 3)
+                return seasonHit || tempHit || innerLayerHit
             }
             .map { score($0, request: request) }
             .sorted { $0.score > $1.score }
@@ -186,6 +205,9 @@ enum OutfitEngine {
 
     /// 低于这个温度就必须有外套
     static let outerwearRequiredBelow: Double = 12
+
+    /// 低于这个温度就考虑叠穿（多加一层上装）
+    static let layeringBelow: Double = 15
 
     /// 生成至多 `request.limit` 套搭配。生成不出来就返回更少（可能为空）。
     static func generate<Item: RecommendableClothing>(
@@ -224,7 +246,7 @@ enum OutfitEngine {
         request: OutfitRequest,
         generator: inout SeededGenerator
     ) -> OutfitDraft<Item>? {
-        var assignments: [OutfitSlot: Item] = [:]
+        var assignments: [OutfitSlot: [Item]] = [:]
         let needOuterwear = request.temperature < outerwearRequiredBelow
         let required = requiredSlots(forTemperature: request.temperature)
 
@@ -236,12 +258,14 @@ enum OutfitEngine {
 
         if useDress {
             guard let dress = pick(.dress, from: pool, request: request, generator: &generator) else { return nil }
-            assignments[.dress] = dress
+            assignments[.dress] = [dress]
         } else {
-            guard let top = pick(.top, from: pool, request: request, generator: &generator) else { return nil }
+            guard let top = pick(.top, from: pool, request: request, generator: &generator, mustFitTemperature: true) else {
+                return nil
+            }
             guard let bottom = pick(.bottom, from: pool, request: request, generator: &generator) else { return nil }
-            assignments[.top] = top
-            assignments[.bottom] = bottom
+            assignments[.top] = layeredTops(main: top, pool: pool, request: request, generator: &generator)
+            assignments[.bottom] = [bottom]
         }
 
         // 外套：冷天必须有；温度的中间地带可有可无
@@ -249,20 +273,21 @@ enum OutfitEngine {
             guard let outer = pick(.outerwear, from: pool, request: request, generator: &generator) else {
                 return nil
             }
-            assignments[.outerwear] = outer
+            assignments[.outerwear] = [outer]
         } else if Double.random(in: 0...1, using: &generator) < 0.4 {
             if let outer = pick(.outerwear, from: pool, request: request, generator: &generator) {
-                assignments[.outerwear] = outer
+                assignments[.outerwear] = [outer]
             }
         }
 
         // 鞋子：优先，但选不到也不该让整套失败
         if required.contains(.shoes), let shoes = pick(.shoes, from: pool, request: request, generator: &generator) {
-            assignments[.shoes] = shoes
+            assignments[.shoes] = [shoes]
         }
 
         // 冲突过滤：「这两件别一起穿」
-        guard !hasConflict(assignments.values.map(\.id), items: assignments.values.map { $0 }) else { return nil }
+        let flatItems = assignments.values.flatMap { $0 }
+        guard !hasConflict(flatItems.map(\.id), items: flatItems) else { return nil }
 
         let explanation = explain(draftItems: assignments, request: request)
         return OutfitDraft(
@@ -271,6 +296,27 @@ enum OutfitEngine {
             season: request.season,
             temperature: request.temperature
         )
+    }
+
+    /// 冷天给上装加一层。
+    ///
+    /// 规则：从同部位候选里再挑一件**更薄的**（温度上限更高）放进里层。
+    /// 为什么不按「可叠穿」标记来挑：那个标记目前没人填，
+    /// 靠温度区间判断厚薄，用现有数据就能生效，也不需要她重新标注一遍。
+    private static func layeredTops<Item: RecommendableClothing>(
+        main: Item,
+        pool: [ScoredClothing<Item>],
+        request: OutfitRequest,
+        generator: inout SeededGenerator
+    ) -> [Item] {
+        guard request.temperature < layeringBelow else { return [main] }
+
+        let inners = candidatesFor(.top, in: pool, request: request)
+            .filter { $0.item.id != main.id && $0.item.tempMax >= main.tempMax }
+            .prefix(request.candidatePoolSize)
+
+        guard let inner = weightedPick(Array(inners), using: &generator)?.item else { return [main] }
+        return [inner, main] // 从里到外
     }
 
     /// 从池子里选出该槽位的候选，按分数排序
@@ -283,21 +329,26 @@ enum OutfitEngine {
     }
 
     /// 按分数加权随机挑一件（分数高不代表必然被选中，否则搭配永远一样）
+    ///
+    /// `mustFitTemperature`：只从「温度差得不远」的候选里挑。
+    /// 冷天为了叠穿会放进一些偏暖的薄上装，它们只能当内搭，不能当主上装。
     private static func pick<Item: RecommendableClothing>(
         _ slot: OutfitSlot,
         from pool: [ScoredClothing<Item>],
         request: OutfitRequest,
-        generator: inout SeededGenerator
+        generator: inout SeededGenerator,
+        mustFitTemperature: Bool = false
     ) -> Item? {
-        let candidates = Array(candidatesFor(slot, in: pool, request: request).prefix(request.candidatePoolSize))
+        var poolItems = candidatesFor(slot, in: pool, request: request)
+        if mustFitTemperature {
+            poolItems = poolItems.filter {
+                temperatureGap($0.item, temperature: request.temperature) <= 3
+            }
+        }
+        let candidates = Array(poolItems.prefix(request.candidatePoolSize))
         guard !candidates.isEmpty else { return nil }
         return weightedPick(candidates, using: &generator)?.item
     }
-
-    // TODO(M3): 支撑「打底 + 毛衣 + 外套」的多层搭配。
-    // 现在一套里每个槽位只能放一件，`isLayerable` 因此只用于展示标注、不参与组装。
-    // 要让中层真正生效，需要把 `OutfitDraft.assignments` 从 `[槽位: 衣物]`
-    // 改成 `[槽位: [衣物]]`（有序层），届时要一并迁移 `OutfitItem`。
 
     /// 加权随机：权重 = 分数归一化后的平方，分数高的更容易被抽到但不是必然
     private static func weightedPick<Item: RecommendableClothing>(
@@ -349,11 +400,11 @@ enum OutfitEngine {
     }
 
     static func explain<Item: RecommendableClothing>(
-        draftItems: [OutfitSlot: Item],
+        draftItems: [OutfitSlot: [Item]],
         request: OutfitRequest
     ) -> String {
         let lines = draftItems
-            .map { (slot: $0.key, item: $0.value) }
+            .flatMap { slot, items in items.map { (slot: slot, item: $0) } }
             .sorted { $0.slot.sortOrder < $1.slot.sortOrder }
             .map { "· \($0.item.attribution)　\($0.slot.displayName)" }
 
