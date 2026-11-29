@@ -1,12 +1,17 @@
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @Query private var items: [Clothing]
     @Query private var outfits: [Outfit]
 
-    @State private var backupURL: URL?
+    /// 刚导出的备份包（文件夹），生成后可以分享或另存
+    @State private var packageURL: URL?
+    /// 正在把备份包交给系统「存储到文件」
+    @State private var isExporting = false
+    @State private var isWorking = false
     @State private var statusMessage: String?
     @State private var showDeleteConfirm = false
     @State private var isImporting = false
@@ -28,8 +33,17 @@ struct SettingsView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
+        .fileImporter(
+            isPresented: $isImporting,
+            allowedContentTypes: [.folder, .json]
+        ) { result in
             handleImport(result)
+        }
+        .sheet(isPresented: $isExporting) {
+            if let packageURL {
+                FolderExporter(url: packageURL) { isExporting = false }
+                    .presentationDetents([.medium])
+            }
         }
         .sheet(isPresented: $showHealth) {
             DataHealthView()
@@ -124,18 +138,13 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "备份")
 
-            actionRow("导出 JSON 备份", icon: "square.and.arrow.up") {
-                do {
-                    backupURL = try BackupService.exportToFile(context: context)
-                    statusMessage = "已导出备份"
-                } catch {
-                    statusMessage = "导出失败：\(error.localizedDescription)"
-                }
+            actionRow(isWorking ? "正在打包…" : "导出完整备份（含照片）", icon: "square.and.arrow.up") {
+                exportPackage()
             }
 
-            if let backupURL {
-                ShareLink(item: backupURL) {
-                    rowLabel("分享备份文件", icon: "paperplane", tint: Theme.jade)
+            if let packageURL {
+                ShareLink(item: packageURL) {
+                    rowLabel("隔空投送 / 分享备份包", icon: "paperplane", tint: Theme.jade)
                 }
             }
 
@@ -143,7 +152,7 @@ struct SettingsView: View {
                 isImporting = true
             }
 
-            Text("图片不进 JSON（体积太大），但会在 iTunes / Finder 备份里一起保留。导入按 id 去重合并，不会覆盖已有数据。")
+            Text("备份是一个文件夹：数据 + 照片全在里面，换手机可以完整恢复。导入按 id 去重合并，不会覆盖已有数据；也兼容以前只含数据的 JSON。")
                 .font(Theme.font(11))
                 .foregroundStyle(Theme.inkFaint)
                 .lineSpacing(2)
@@ -253,19 +262,36 @@ struct SettingsView: View {
         return "\(version) (\(build))"
     }
 
+    private func exportPackage() {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                let folder = try await BackupService.exportPackage(context: context)
+                packageURL = folder
+                isExporting = true
+            } catch {
+                statusMessage = "导出失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
     private func handleImport(_ result: Result<URL, Error>) {
         switch result {
         case .success(let url):
-            do {
+            isWorking = true
+            Task {
+                defer { isWorking = false }
                 // fileImporter 给的 URL 在沙盒外，必须先申请访问权限
                 let needsScope = url.startAccessingSecurityScopedResource()
                 defer { if needsScope { url.stopAccessingSecurityScopedResource() } }
 
-                let snapshot = try BackupService.decode(from: url)
-                let outcome = try BackupService.merge(snapshot, into: context)
-                statusMessage = "导入完成：新增 \(outcome.added) 条，跳过已存在 \(outcome.skipped) 条"
-            } catch {
-                statusMessage = "导入失败：\(error.localizedDescription)"
+                do {
+                    let outcome = try await BackupService.importPackage(at: url, into: context)
+                    statusMessage = "导入完成：新增 \(outcome.added) 条，跳过 \(outcome.skipped) 条，图片 \(outcome.images) 张"
+                } catch {
+                    statusMessage = "导入失败：\(error.localizedDescription)"
+                }
             }
         case .failure(let error):
             statusMessage = "选择文件失败：\(error.localizedDescription)"

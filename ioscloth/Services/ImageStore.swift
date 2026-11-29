@@ -144,6 +144,62 @@ actor ImageStore {
         return backupDirectory
     }
 
+    // MARK: - 完整备份（数据 + 图片）
+
+    /// 三个图片目录在备份包里的子目录名。
+    ///
+    /// 必须分子目录：主图和缩略图**同名**（都是 `<id>.jpg`），
+    /// 放平到一层会互相覆盖 —— 这正是「导出只有数据没有图片」之外最容易踩的坑。
+    private var packageSubdirectories: [(name: String, directory: URL)] {
+        [("Images", mainDirectory), ("Thumbs", thumbDirectory), ("Cutouts", cutoutDirectory)]
+    }
+
+    /// 把指定名字的图片拷进备份包，返回拷贝数量
+    @discardableResult
+    func copyOut(names: Set<String>, into folder: URL) throws -> Int {
+        var copied = 0
+        for (subdirectory, directory) in packageSubdirectories {
+            let destinationDirectory = folder.appendingPathComponent(subdirectory, isDirectory: true)
+            try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+
+            for name in names where !name.isEmpty {
+                let source = directory.appendingPathComponent(name)
+                guard FileManager.default.fileExists(atPath: source.path) else { continue }
+
+                let destination = destinationDirectory.appendingPathComponent(name)
+                guard !FileManager.default.fileExists(atPath: destination.path) else { continue }
+
+                try FileManager.default.copyItem(at: source, to: destination)
+                copied += 1
+            }
+        }
+        return copied
+    }
+
+    /// 从备份包把图片拷回来。已存在的同名文件不覆盖（重名说明是同一张图）。
+    /// 返回实际拷入数量。
+    @discardableResult
+    func copyIn(from folder: URL) throws -> Int {
+        try prepareDirectories()
+        var copied = 0
+
+        for (subdirectory, directory) in packageSubdirectories {
+            let sourceDirectory = folder.appendingPathComponent(subdirectory, isDirectory: true)
+            guard let files = try? FileManager.default.contentsOfDirectory(
+                at: sourceDirectory,
+                includingPropertiesForKeys: nil
+            ) else { continue }
+
+            for file in files {
+                let destination = directory.appendingPathComponent(file.lastPathComponent)
+                guard !FileManager.default.fileExists(atPath: destination.path) else { continue }
+                try FileManager.default.copyItem(at: file, to: destination)
+                copied += 1
+            }
+        }
+        return copied
+    }
+
     // MARK: - 内部
 
     /// 按文件名路由到正确目录（主图 / 缩略图 / 抠图三处同名不冲突，各自的 id.jpg 在不同目录）

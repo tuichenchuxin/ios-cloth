@@ -10,6 +10,20 @@ enum BackupService {
 
     static let schemaVersion = 1
 
+    enum BackupError: LocalizedError {
+        case unreadable(URL)
+        case missingManifest(URL)
+
+        var errorDescription: String? {
+            switch self {
+            case .unreadable(let url):
+                "读不到这个位置：\(url.lastPathComponent)"
+            case .missingManifest:
+                "这个文件夹里没有 \(BackupService.manifestName)，不像是衣橱的备份包。"
+            }
+        }
+    }
+
     // MARK: - DTO
 
     struct Snapshot: Codable {
@@ -200,6 +214,90 @@ enum BackupService {
     }
 
     // MARK: - 导入
+
+
+    // MARK: - 完整备份包（数据 + 图片）
+
+    /// 备份包里的清单文件名
+    static let manifestName = "wardrobe.json"
+
+    /// 导出**完整**备份：一个文件夹，含 `wardrobe.json` 和三个图片子目录。
+    ///
+    /// 为什么从「只导 JSON」改成整包：
+    /// 用户的真实用法是**换手机**，而 JSON 里只有文件名、没有图片，
+    /// 导到新手机上是 45 件衣服全都没有图 —— 那不算备份。
+    @MainActor
+    static func exportPackage(
+        context: ModelContext,
+        imageStore: ImageStore = .shared
+    ) async throws -> URL {
+        let snapshot = try snapshot(from: context)
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let folderName = "衣橱备份-\(formatter.string(from: .now))"
+
+        let base = try FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        ).appendingPathComponent("Backups", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+
+        let folder = base.appendingPathComponent(folderName, isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        try encoder.encode(snapshot).write(to: folder.appendingPathComponent(manifestName), options: .atomic)
+
+        // 只打包**被引用**的图片：孤儿文件（改图留下的旧文件）不该跟着备份跑
+        var names = Set<String>()
+        for item in snapshot.clothing {
+            for name in [item.imageFile, item.thumbFile, item.cutoutFile] where !name.isEmpty {
+                names.insert(name)
+            }
+        }
+        try await imageStore.copyOut(names: names, into: folder)
+
+        return folder
+    }
+
+    /// 从备份包恢复：先放图片，再合并数据。
+    ///
+    /// 顺序是有意的 —— 数据引用的图片必须先到位，否则中间态会出现「有记录没图」。
+    @MainActor
+    static func importPackage(
+        at url: URL,
+        into context: ModelContext,
+        imageStore: ImageStore = .shared
+    ) async throws -> (added: Int, skipped: Int, images: Int) {
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+
+        guard exists else { throw BackupError.unreadable(url) }
+
+        // 兼容老备份：直接选一个 json 文件，走纯数据导入
+        guard isDirectory.boolValue else {
+            let snapshot = try decode(from: url)
+            let outcome = try merge(snapshot, into: context)
+            return (outcome.added, outcome.skipped, 0)
+        }
+
+        let manifest = url.appendingPathComponent(manifestName)
+        guard FileManager.default.fileExists(atPath: manifest.path) else {
+            throw BackupError.missingManifest(url)
+        }
+
+        let snapshot = try decode(from: manifest)
+        let images = try await imageStore.copyIn(from: url)
+        let outcome = try merge(snapshot, into: context)
+        return (outcome.added, outcome.skipped, images)
+    }
 
     static func decode(from url: URL) throws -> Snapshot {
         let data = try Data(contentsOf: url)
