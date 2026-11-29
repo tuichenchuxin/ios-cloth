@@ -38,6 +38,8 @@ targets:
         # 相机与相册权限文案（M2 录入流程要用，先声明好）
         INFOPLIST_KEY_NSCameraUsageDescription: 用来给衣服拍照，照片只保存在这台手机上。
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 从相册选择衣服照片，照片只保存在这台手机上。
+        # 天气：只把当前经纬度发给 Open-Meteo 取温度，不上传任何衣物数据
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 用当前城市的温度帮你自动选好穿搭温度，位置不会保存也不会外传。
         TARGETED_DEVICE_FAMILY: "1"
 
   iosclothTests:

@@ -262,6 +262,26 @@ pinch m=3.68 a=0.05,0.05 s=7.109 off=27,27  ← 第二次更靠左上
 swift scripts/make-icon.swift ioscloth/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
 ```
 
+### 天气（v1.1）
+
+- 来源：**Open-Meteo**（`api.open-meteo.com`），免费、无 key、只发经纬度，不发任何衣物数据
+- 定位：`CoreLocation` 只在打开「搭配」页时取一次（精度 1km），取到立刻停，不持续定位
+- 缓存：快照存 `UserDefaults`，30 分钟内算新鲜，打开先显示旧值再后台刷新
+- 界面：大号当前温度 + 天气图标；下面两个胶囊「今天 3~15°」「明天 9~21°」，
+  点一下就切换并把温度填进滑杆（明天用 (高+低)/2）
+- 降级：拒绝定位 → 提示「允许定位就能自动填温度」+ 去设置；请求失败 → 提示手动拖。
+  **任何情况下滑杆都能手动调**，天气只是省事，不是前置条件
+- 测试：`-uitest` 启动参数下走固定天气（`WeatherService.applyFixture()`），
+  否则系统权限框会挡住所有点击
+
+### 我的搭配的展示（v1.1）
+
+- 列表卡片：**一行一个部位**（上衣一排、下装一排、鞋一排），没有的部位不预留；
+  缩略图 66pt，点到卡片进详情
+- 详情页：按部位分区块，缩略图 116pt，同部位多件标「内/外」；
+  收藏、删除都在详情页；删除只删组合，不动衣服
+- 为什么不在列表里平铺所有大图：一屏放不下两套，滚动起来像相册而不是搭配
+
 ### 已定但未做（下轮候选）
 
 | 项 | 说明 |
@@ -327,7 +347,7 @@ swift scripts/make-icon.swift ioscloth/Resources/Assets.xcassets/AppIcon.appicon
 | 图片 | **沙盒文件 + 库内只存文件名** | ❌ 存进 SwiftData Blob：数据库膨胀、备份变慢、缩略图无法独立管理；❌ 存 Photos 相册：需要相册权限、用户删照片就断链 |
 | 图片输入 | `PhotosPicker` + `UIImagePickerController`(相机) | 自拍杆式"拍完即入"最高频，相机路径必须是最短的 |
 | 相机实时抠图 | **v1 不做**；M3 起用 VisionKit `ImageAnalyzer` | 已定：v1 保留原图，录入流程越短越好。VisionKit 是 iOS 自带、免费、离线，将来加不引入新依赖 |
-| 天气 | v1 **手动输入/预设**；v2 接 **WeatherKit** 或 **Open-Meteo** | 已定：**暂不买 $99/年开发者账号**，先只跑模拟器，所以 WeatherKit 现在用不了 |
+| 天气 | **Open-Meteo + 系统定位**：自动带出当前温度、今天/明天的区间；拿不到就手动拖 | WeatherKit 要付费开发者账号（免费 Personal Team 用不了）；Open-Meteo 免费、不用 key、只发经纬度 |
 | 最低版本 | **iOS 18.0** | 与 RSSReader 一致；SwiftData 成熟、`#Predicate` 的 `contains` 够用 |
 | 依赖 | **零第三方依赖** | SPM 那套坑（pbxproj 手改）不必再踩一遍 |
 | 工程生成 | **XcodeGen**（本机已装 2.45.4） | 你在 RSSReader 上被 pbxproj 手工编辑坑过（`notes/ios/xcode-pbxproj-editing-pitfalls.md`）。XcodeGen 用声明式 `project.yml` 生成工程，加文件零冲突 |
@@ -729,7 +749,7 @@ ios-cloth/
 | D2 | 图片存文件不存库 | 备份/迁移/缩略图/抠图版本都需独立控制 | 无 |
 | D3 | 季节**多选** + 温度**区间** | 单选用户会把过渡季的衣服筛丢，这是需求原话的必然推论 | 无 |
 | D4 | 引入「可叠穿 / 多层」概念 | 真实穿搭是分层的（打底+毛衣+外套），算法必须能表达 | 无 |
-| D5 | v1 不接天气 API，先手动 | 先验证算法价值，再解决数据来源；避免被 WeatherKit 付费账号卡住 | M5 完成后立刻做，因为每天手输温度会烦 |
+| D5 | ~~v1 不接天气 API~~ → **已接 Open-Meteo** | 先验证算法价值，再解决数据来源；WeatherKit 被付费账号卡住，改用免费接口（`ioscloth/Services/WeatherService.swift`） | 已完成：自动填温度 + 今天/明天切换 |
 | D6 | v1 不做自动抠白底以外的 AI（不生成搭配、不识别款式） | 推荐不存在的衣服会摧毁信任；识别准确率不够时是负价值 | 抠图/分类模型可用且离线 |
 | D7 | 引擎用纯函数 + 可解释打分 | 必须能回答"为什么推荐这件"，也方便写单测 | 无 |
 | D8 | **XcodeGen** 而非手改 pbxproj | 你在 RSSReader 上被 pbxproj 坑过；声明式加文件无冲突；本机已安装 | 无 |

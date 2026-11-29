@@ -1,5 +1,21 @@
 import SwiftUI
 import SwiftData
+import UIKit
+
+/// 看今天还是明天
+private enum ForecastDay: String, CaseIterable, Identifiable {
+    case today
+    case tomorrow
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .today: "今天"
+        case .tomorrow: "明天"
+        }
+    }
+}
 
 /// 「今天穿什么」—— 默认 Tab，最高频的场景（DESIGN.md §6）。
 ///
@@ -17,6 +33,9 @@ struct OutfitTabView: View {
     @State private var savedMessage: String?
     /// 自己搭一套
     @State private var isBuilding = false
+    /// 天气
+    @State private var weather = WeatherService()
+    @State private var day: ForecastDay = .today
 
     /// 衣柜空的时候，引导用户去衣柜 Tab
     var onOpenCloset: () -> Void = {}
@@ -58,6 +77,18 @@ struct OutfitTabView: View {
         .onChange(of: temperature) { _, _ in generate() }
         .onChange(of: season) { _, _ in generate() }
         .onAppear { if drafts.isEmpty { generate() } }
+        .task {
+            if isRunningUITests {
+                weather.applyFixture()
+            } else {
+                weather.loadCache()
+                if weather.snapshot == nil || weather.snapshot?.isStale == true {
+                    await weather.refresh()
+                }
+            }
+            applyWeatherTemperature()
+        }
+        .onChange(of: weather.snapshot) { _, _ in applyWeatherTemperature() }
     }
 
     // MARK: - 顶部
@@ -116,30 +147,39 @@ struct OutfitTabView: View {
 
     // MARK: - 天气卡
     //
-    // v1 手动输入温度。接天气 API 需要付费开发者账号，等确认后再说（DESIGN.md D5）。
+    // 温度来自 Open-Meteo（免费、不用 key）。WeatherKit 要付费开发者账号，用不了（DESIGN.md D5）。
+    // 拿不到天气时退回手动拖，界面不报错，只提示一下。
 
     private var weatherCard: some View {
         VStack(spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text("\(Int(temperature.rounded()))")
-                    .font(Theme.font(44, weight: .bold))
+                    .font(Theme.font(46, weight: .bold))
                     .foregroundStyle(Theme.ink)
                 Text("°C")
                     .font(Theme.font(18, weight: .semibold))
                     .foregroundStyle(Theme.inkSoft)
-                    .offset(y: -14)
+                    .offset(y: -16)
 
                 Spacer()
 
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("今天体感")
-                        .font(Theme.mini)
-                        .foregroundStyle(Theme.inkFaint)
+                if let snapshot = weather.snapshot {
+                    HStack(spacing: 7) {
+                        Image(systemName: WeatherSymbol.name(for: code(for: snapshot)))
+                            .font(.system(size: 21))
+                            .foregroundStyle(Theme.gold)
+                        Text(WeatherSymbol.text(for: code(for: snapshot)))
+                            .font(Theme.font(14, weight: .semibold))
+                            .foregroundStyle(Theme.inkSoft)
+                    }
+                } else {
                     Text(season.displayName)
-                        .font(Theme.font(13, weight: .bold))
+                        .font(Theme.font(14, weight: .bold))
                         .foregroundStyle(Theme.primary)
                 }
             }
+
+            forecastRow
 
             Slider(value: $temperature, in: -15...38, step: 1)
                 .tint(Theme.primary)
@@ -175,6 +215,113 @@ struct OutfitTabView: View {
             }
         }
         .luckyCard(padding: 16)
+    }
+
+    /// 今天 / 明天的温度区间，点一下就切换（顺便把温度填过去）
+    @ViewBuilder
+    private var forecastRow: some View {
+        if let snapshot = weather.snapshot {
+            HStack(spacing: 8) {
+                dayChip(.today, forecast: snapshot.today)
+                if let tomorrow = snapshot.tomorrow {
+                    dayChip(.tomorrow, forecast: tomorrow)
+                }
+
+                Spacer(minLength: 0)
+
+                Button {
+                    Task {
+                        await weather.refresh()
+                        applyWeatherTemperature()
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.primary)
+                        .padding(7)
+                        .background(Circle().fill(Theme.primaryLight))
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("刷新天气")
+                .accessibilityIdentifier("weather-refresh")
+            }
+        } else {
+            HStack(spacing: 6) {
+                switch weather.state {
+                case .loading:
+                    ProgressView().controlSize(.mini)
+                    Text("正在取天气…")
+                case .denied:
+                    Image(systemName: "location.slash")
+                    Text("允许定位就能自动填温度")
+                    Spacer()
+                    Button("去设置") { openSettings() }
+                        .font(Theme.font(12, weight: .semibold))
+                case .failed(let message):
+                    Image(systemName: "wifi.exclamationmark")
+                    Text(message)
+                default:
+                    Image(systemName: "hand.draw")
+                    Text("拖动可以手动调温度")
+                }
+                Spacer(minLength: 0)
+            }
+            .font(Theme.font(12))
+            .foregroundStyle(Theme.inkFaint)
+        }
+    }
+
+    private func dayChip(_ target: ForecastDay, forecast: DailyForecast) -> some View {
+        let isActive = day == target
+        return Button {
+            withAnimation(.easeOut(duration: 0.2)) { day = target }
+            applyWeatherTemperature()
+        } label: {
+            HStack(spacing: 5) {
+                Text(target.label)
+                    .font(Theme.font(12, weight: .bold))
+                Text("\(Int(forecast.low.rounded()))~\(Int(forecast.high.rounded()))°")
+                    .font(Theme.font(12))
+            }
+            .foregroundStyle(isActive ? .white : Theme.inkSoft)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(
+                Capsule().fill(isActive ? Theme.primary : Theme.bg)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("day-\(target.rawValue)")
+    }
+
+    private func code(for snapshot: WeatherSnapshot) -> Int {
+        switch day {
+        case .today: snapshot.currentCode
+        case .tomorrow: snapshot.tomorrow?.code ?? snapshot.currentCode
+        }
+    }
+
+    /// 把天气里的温度填进滑杆（用户手动拖过之后仍然以他为准，不再自动覆盖）
+    private func applyWeatherTemperature() {
+        guard let snapshot = weather.snapshot else { return }
+        let value: Double
+        switch day {
+        case .today:
+            value = snapshot.currentTemp
+        case .tomorrow:
+            value = snapshot.tomorrow?.average ?? snapshot.today.average
+        }
+        temperature = min(max(value.rounded(), -15), 38)
+    }
+
+    /// UI 测试里不碰定位和网络（否则系统权限框会挡住所有点击）
+    private var isRunningUITests: Bool {
+        ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uitest") }
+    }
+
+    private func openSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 
     // MARK: - 自己搭一套（主功能）
