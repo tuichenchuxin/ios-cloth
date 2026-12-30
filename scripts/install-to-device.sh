@@ -2,8 +2,8 @@
 #
 # 构建并安装到真机。
 #
-# 为什么需要这个脚本：免费 Personal Team 证书**只有 7 天有效期**，
-# 到期后手机上的 App 会打不开，必须重新装一次。跑这个脚本就行。
+# 现在用的是付费开发者团队（D82BAYDAY7），证书一年有效；
+# 这个脚本用来把最新 Debug 包快速装到自己的手机上试。
 #
 # 用法：
 #   ./scripts/install-to-device.sh
@@ -73,8 +73,8 @@ echo "==> 启动…"
 # 手机锁着的时候启动会被拒（BSErrorCodeDescription = Locked）。
 # 这时候**安装已经成功了**，不该当成失败 —— 解锁后手动点开图标即可。
 if xcrun devicectl device process launch --device "$DEVICE_ID" "$BUNDLE_ID" 2>&1 | tee /tmp/ioscloth-launch.log | grep -q "Locked"; then
-  echo "   手机处于锁屏状态，先不自动启动。解锁后点桌面上的「衣橱」图标即可。"
+  echo "   手机处于锁屏状态，先不自动启动。解锁后点桌面上的「好运衣橱」图标即可。"
 fi
 
 echo
-echo "✅ 安装完成。证书 7 天后过期，届时再跑一次这个脚本即可。"
+echo "✅ 安装完成。"

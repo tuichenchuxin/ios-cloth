@@ -76,6 +76,9 @@ struct OutfitTabView: View {
         }
         .onChange(of: temperature) { _, _ in generate() }
         .onChange(of: season) { _, _ in generate() }
+        // 衣柜变了（新录入、删了、改了状态）推荐要跟着重算，
+        // 否则从空衣柜开始用，会把「暂时搭不出来」一直留在屏幕上。
+        .onChange(of: wearingItems.count) { _, _ in generate() }
         .onAppear { if drafts.isEmpty { generate() } }
         .task {
             if isRunningUITests {

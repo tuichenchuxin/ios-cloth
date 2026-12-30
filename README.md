@@ -1,4 +1,4 @@
-# ios-cloth 衣橱
+# ios-cloth 好运衣橱
 
 一个 iPhone 衣柜 App：把衣服拍进手机，按**季节 + 温度区间**筛选，**自己挑几件搭成一套**（核心功能），
 也可以在没主意时让 App 推荐一套。全部数据只存在本机。
@@ -16,6 +16,7 @@
 | M4 **自己搭一套**（按部位挑、缺件提示、自动命名）+ 规则推荐（打分/理由/换一套） | ✅ 完成 |
 | M5 穿着记录与反馈（模型已有，界面未做） | ⬜ |
 | M6 真机 | ✅ **已装到「陈出新的iPhone」** |
+| 上架 App Store | 🟡 材料已备齐（见 [RELEASE.md](RELEASE.md)），等提交审核 |
 
 ## 环境（本机实测）
 
@@ -73,9 +74,16 @@ xcodebuild test -project ioscloth.xcodeproj -scheme ioscloth \
 
 也可以直接 `open ioscloth.xcodeproj` 用 Xcode 跑。
 
-## 装到真机（7 天一次）
+## 装到真机
 
-用的是免费 Personal Team 证书（`M7GUVHHD97`），**装到真机上只能撑 7 天**。到期后手机上 App 直接打不开（不是崩溃，是签名失效）。
+现在用的是**付费开发者团队**（`D82BAYDAY7`，和「好运罐」同一个账号），证书一年有效，
+不再需要每 7 天重装一次。
+
+快速把 Debug 包装到真机：
+
+```bash
+./scripts/install-to-device.sh
+```
 
 **一条命令装全部自用 App**（衣橱 + RSSReader）：
 
@@ -83,7 +91,7 @@ xcodebuild test -project ioscloth.xcodeproj -scheme ioscloth \
 ./scripts/renew-all-apps.sh
 ```
 
-只装本 App：`./scripts/install-to-device.sh`
+（RSSReader 仍是免费 Personal Team，7 天有效期；`renew-all-apps.sh` 主要是给它用的。）
 
 ### 如果报 `No Accounts` / `No profiles`
 
@@ -124,15 +132,31 @@ ioscloth/
   App/        入口 · RootTabView · 预览数据
   Models/     Clothing · Outfit · WearRecord · Enums
   Services/   OutfitEngine（推荐）· ImageStore（图片）· ClothingService · BackupService
-  Features/   Closet（衣柜）· Outfit（搭配）· Settings（设置）
-iosclothTests/   114 个单测（规则/打分 / 图片落盘 / 持久化 / 备份 / 相机几何）
-iosclothUITests/ 9 个 UI 端到端（录入流程、自己搭一套、设置）
+  Features/   Closet（衣柜）· Outfit（搭配）· Settings（设置）· Capture（录入）
+  Resources/  Assets.xcassets · PrivacyInfo.xcprivacy
+iosclothTests/   140 个单测（规则/打分 / 图片落盘 / 持久化 / 备份 / 相机几何）
+iosclothUITests/ 11 个 UI 端到端（录入流程、自己搭一套、设置、App Store 截图）
+scripts/        装真机 · 生成 App Store 截图 · 打上架包
+docs/           App Store 文案、截图、支持与隐私政策网页
 ```
 
 ## 隐私
 
-全部数据（含照片）只在这台手机的沙盒里。没有账号、没有后端、没有统计 SDK、不联网。
-自动去背景用的是系统 Vision 框架，同样在本机完成。
+全部数据（含照片）只在这台手机的沙盒里。没有账号、没有后端、没有统计 SDK。
+
+唯一联网的是查天气：授权定位后把经纬度发给 Open-Meteo 换气温（不含任何衣物信息，位置不保存）。
+拒绝定位也能用，手动拖温度条即可。自动去背景用的是系统 Vision 框架，同样在本机完成。
+隐私清单在 `ioscloth/Resources/PrivacyInfo.xcprivacy`，网页版政策在 `docs/site/privacy.html`。
+
+## 上架
+
+上架清单、App Store Connect 元数据、截图、支持网页见 [RELEASE.md](RELEASE.md) 和
+[docs/app-store/metadata.md](docs/app-store/metadata.md)；网页源码在 `docs/site/`。
+
+```bash
+./scripts/screenshots.sh          # 重新生成 docs/screenshots 里的 5 张截图
+./scripts/archive-for-appstore.sh # 打上架用的 IPA
+```
 
 ## License
 

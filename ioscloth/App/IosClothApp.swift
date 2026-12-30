@@ -39,9 +39,16 @@ struct IosClothApp: App {
         PreviewData.seed(container.mainContext)
     }
 
+    @MainActor
+    private static func seedDemoIfRequested(_ container: ModelContainer) async {
+        guard ProcessInfo.processInfo.arguments.contains("-uitest-seed-demo") else { return }
+        await PreviewData.seedDemo(container.mainContext)
+    }
+
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                .task { await Self.seedDemoIfRequested(sharedModelContainer) }
         }
         .modelContainer(sharedModelContainer)
     }

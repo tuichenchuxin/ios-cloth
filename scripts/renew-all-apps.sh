@@ -2,7 +2,8 @@
 #
 # 一次性重装这台 Mac 上所有自用 App 到 iPhone。
 #
-# 免费 Personal Team 证书只有 7 天有效期，过期后手机上的 App 打不开。
+# 衣橱已改用付费团队（证书一年有效），这个脚本现在主要是给还在用
+# 免费 Personal Team 的 RSSReader 续 7 天证书用的。
 # 到期时跑这个脚本即可（前提：手机插线解锁、Xcode 里 Apple ID 处于登录状态）。
 #
 # 用法：
@@ -81,7 +82,7 @@ install_app() {
   popd >/dev/null
 }
 
-install_app "衣橱" \
+install_app "好运衣橱" \
   "/Users/chenchuxin/Documents/github/ios-cloth" \
   "ioscloth.xcodeproj" "ioscloth" "com.chuxinchen.ioscloth"
 
@@ -121,4 +122,4 @@ if [ "$NEEDS_TRUST" = "1" ]; then
 fi
 
 echo
-echo "完成。证书 7 天后过期，届时再跑一次这个脚本。"
+echo "完成。RSSReader 的免费证书 7 天后过期，届时再跑一次这个脚本。"
